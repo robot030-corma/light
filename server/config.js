@@ -1,4 +1,7 @@
 // 모든 운영 수치는 여기서 한 곳에 모아 둔다. 환경변수로 덮어쓸 수 있다.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 const env = process.env;
 const num = (key, fallback) => (env[key] !== undefined && env[key] !== '' ? Number(env[key]) : fallback);
 
@@ -36,7 +39,8 @@ export const config = {
   // 저장
   autosaveMs: num('AUTOSAVE_MS', 60 * 1000),
   snapshotMs: num('SNAPSHOT_MS', 10 * 1000),
-  dataDir: env.DATA_DIR || new URL('../data/', import.meta.url).pathname,
+  // URL.pathname은 Windows에서 '/C:/...'가 되고 공백·한글이 %인코딩되므로 fileURLToPath로 바꾼다.
+  dataDir: path.resolve(env.DATA_DIR || fileURLToPath(new URL('../data/', import.meta.url))),
 
   // 선택: Supabase (재방문 시 같은 색). 비워 두면 기기 내 저장만 사용
   supabaseUrl: env.SUPABASE_URL || '',
