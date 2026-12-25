@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3色じんとり</title>
+<meta name="claude:search" content="A playable three-team paint turf game laid out like a projected wall screen. Players draw thick strokes in red, yellow and blue; where two colors overlap they mix into orange, green or purple and count for no team. Rounds last 30 or 60 seconds with a live score bar, a final-ten-seconds warning and a results screen. Works with a mouse, multi-touch and computer-controlled bot teams, like a splat or territory painting game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+KR:wght@400;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--paper:#F7F4EC;--band:#EFEBE1;--line:#DDD6C6;--ink:#1F1D1A;--mut:#5E5A52}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#1A1917;overflow:hidden}
+body{font:16px/1.5 'Noto Sans JP','Noto Sans KR',sans-serif;color:var(--ink)}
+button{font:inherit;cursor:pointer}
+button:focus-visible{outline:4px solid #1F4FBF;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:var(--paper);display:flex;flex-direction:column;overflow:hidden}
+.band{height:140px;flex:none;padding:0 64px;display:flex;align-items:center;justify-content:space-between;gap:40px;background:var(--band)}
+.top{border-bottom:1px solid var(--line)}
+.bot{border-top:1px solid var(--line)}
+.logo{display:flex;align-items:baseline;gap:16px;width:520px}
+.logo b{font:900 44px 'Noto Sans KR';letter-spacing:-1px}
+.logo span,.en{font-family:'Space Grotesk';color:var(--mut)}
+.logo span{font-size:22px}
+.ttl{display:flex;align-items:baseline;gap:18px}
+.ttl b{font:52px 'Dela Gothic One';letter-spacing:2px}
+.ttl span{font:700 22px 'Space Grotesk';color:var(--mut)}
+.hud{display:flex;align-items:center;gap:26px;width:520px;justify-content:flex-end}
+#bar{display:flex;width:300px;height:30px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--paper)}
+#bar i{display:block;height:100%;transition:width .15s linear}
+#pcts{display:flex;gap:12px;font:700 17px 'Space Grotesk';justify-content:flex-end;margin-top:6px;white-space:nowrap}
+#timer{font:700 56px 'Space Grotesk';width:130px;text-align:right}
+#timer.hot{color:#D7362B}
+</style>
+<div id="stage">
+  <header class="band top">
+    <div class="logo"><b>겹빛</b><span>Gyeopbit</span></div>
+    <div class="ttl"><b>3色じんとり</b><span>PAINT TURF</span></div>
+    <div class="hud">
+      <div>
+        <div id="bar"><i style="background:#D7362B"></i><i style="background:#F4C20D"></i><i style="background:#1F4FBF"></i><i style="background:#8C7A6B"></i></div>
+        <div id="pcts"><span style="color:#B02A20">赤 0%</span><span style="color:#8A6A00">黄 0%</span><span style="color:#1F4FBF">青 0%</span><span style="color:#5E5A52">まざり 0%</span></div>
+      </div>
+      <div id="timer">0:30</div>
+    </div>
+  </header>
+
+  <style>
+  #paint{position:relative;height:800px;flex:none}
+  #paint canvas{position:absolute;inset:0;width:1920px;height:800px}
+  #ov{touch-action:none;cursor:crosshair}
+  .layer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(247,244,236,.55)}
+  .layer[hidden],#banner[hidden],#count[hidden]{display:none}
+  .panel{background:#FFFFFF;border:1px solid var(--line);border-radius:28px;padding:40px 48px;box-shadow:0 24px 60px rgba(31,29,26,.18)}
+  #banner{position:absolute;left:50%;top:22px;transform:translateX(-50%);display:flex;gap:12px;align-items:baseline;padding:10px 24px;border-radius:14px;background:#1F1D1A;color:#F7F4EC;pointer-events:none;animation:pulse 1s ease-in-out infinite}
+  #banner b{font:32px 'Dela Gothic One'}
+  #banner span{font:18px 'Space Grotesk';color:#CFC8B8}
+  @keyframes pulse{50%{transform:translateX(-50%) scale(1.06)}}
+  #count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;font:220px 'Dela Gothic One';color:#1F1D1A;text-shadow:0 6px 0 #F7F4EC}
+  </style>
+  <div id="paint">
+    <canvas id="cv" width="1920" height="800"></canvas>
+    <canvas id="ov" width="1920" height="800" aria-label="ペイントエリア"></canvas>
+    <div id="banner" hidden><b>ラスト10秒!</b><span>Final 10 seconds</span></div>
+    <div id="count" hidden></div>
+
+    <style>
+    #setup .panel{width:860px;display:flex;flex-direction:column;gap:22px}
+    #setup h2{margin:0;font:48px 'Dela Gothic One'}
+    #setup p{margin:0;font-size:20px;line-height:1.6;color:#3D3A34}
+    .row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+    .row>span{width:190px;font-weight:700;font-size:19px}
+    .opt{min-height:52px;min-width:110px;padding:0 20px;border-radius:14px;border:2px solid var(--line);background:var(--paper);font-weight:700;font-size:18px;color:var(--ink);display:inline-flex;align-items:center;gap:10px}
+    .opt i{width:20px;height:20px;border-radius:50%;display:block}
+    .opt[aria-pressed=true]{border-color:#1F1D1A;background:#1F1D1A;color:#F7F4EC}
+    .hint{font-size:16px;color:var(--mut)}
+    .go{min-height:64px;padding:0 40px;border:0;border-radius:18px;background:#1F1D1A;color:#F7F4EC;font:28px 'Dela Gothic One';align-self:flex-start}
+    </style>
+    <div id="setup" class="layer">
+      <div class="panel">
+        <h2>3色じんとり</h2>
+        <p>빨강·노랑·파랑 세 팀이 벽을 칠해요. <b>남의 색 위에 덧칠하면 섞여서</b> 주황·초록·보라가 되고, 섞인 땅은 누구의 점수도 아니에요. 시간이 끝났을 때 <b>순수한 내 팀 색 면적</b>이 점수예요.</p>
+        <div class="row" role="group" aria-label="제한 시간"><span>제한 시간</span>
+          <button class="opt" data-dur="30" aria-pressed="true">30초</button>
+          <button class="opt" data-dur="60" aria-pressed="false">60초</button>
+        </div>
+        <div class="row" role="group" aria-label="마우스로 칠할 팀"><span>마우스 팀 <small class="hint">(키 1·2·3)</small></span>
+          <button class="opt" data-team="0" aria-pressed="true"><i style="background:#D7362B"></i>빨강</button>
+          <button class="opt" data-team="1" aria-pressed="false"><i style="background:#F4C20D"></i>노랑</button>
+          <button class="opt" data-team="2" aria-pressed="false"><i style="background:#1F4FBF"></i>파랑</button>
+        </div>
+        <div class="row" role="group" aria-label="컴퓨터 팀"><span>컴퓨터 팀 (봇)</span>
+          <button class="opt" data-bot="0" aria-pressed="false"><i style="background:#D7362B"></i>빨강 봇</button>
+          <button class="opt" data-bot="1" aria-pressed="true"><i style="background:#F4C20D"></i>노랑 봇</button>
+          <button class="opt" data-bot="2" aria-pressed="true"><i style="background:#1F4FBF"></i>파랑 봇</button>
+        </div>
+        <div class="hint">붓은 봇과 같은 속도까지만 움직여요. 손을 빨리 움직이면 붓이 점선을 따라 뒤쫓아 와요.<br>터치 화면에서는 손가락마다 빨강 → 노랑 → 파랑 순서로 팀이 정해져요. 여럿이 한 화면에서 같이 해 보세요.</div>
+        <button class="go" id="go">スタート · 시작 <small style="font:18px 'Space Grotesk'">(Space)</small></button>
+      </div>
+    </div>
+
+    <style>
+    #result .panel{width:900px;display:flex;flex-direction:column;gap:24px}
+    .win{display:flex;align-items:center;gap:26px;padding:22px 28px;border-radius:22px;color:#FFFFFF}
+    .win small{display:block;font:700 18px 'Space Grotesk';opacity:.85;letter-spacing:1px}
+    .win b{display:block;font:56px/1.1 'Dela Gothic One'}
+    .win em{margin-left:auto;font:700 72px 'Space Grotesk';font-style:normal}
+    .rk{display:flex;align-items:center;gap:16px;font-size:20px}
+    .rk .n{width:36px;font:700 24px 'Space Grotesk';color:var(--mut)}
+    .rk .d{width:28px;height:28px;border-radius:50%;flex:none}
+    .rk .t{width:200px;font-weight:700}
+    .rk .b{flex:1;height:26px;background:var(--paper);border-radius:8px;overflow:hidden}
+    .rk .b i{display:block;height:100%}
+    .rk .p{width:90px;text-align:right;font:700 24px 'Space Grotesk'}
+    .rk.sub{font-size:17px;color:var(--mut)}
+    .rk.sub .p{font-size:20px}
+    .btns{display:flex;gap:14px;flex-wrap:wrap}
+    .btns .opt{min-height:60px;font-size:20px}
+    </style>
+    <div id="result" class="layer" hidden>
+      <div class="panel" role="dialog" aria-label="結果">
+        <div class="win" id="win"></div>
+        <div id="rows" style="display:flex;flex-direction:column;gap:14px"></div>
+        <div class="btns">
+          <button class="opt" id="again" aria-pressed="true">もう一回 · 다시 하기 (Space)</button>
+          <button class="opt" id="back" aria-pressed="false">設定 · 설정</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <style>
+  .rule b{display:block;font-size:24px;font-weight:900}
+  .chips{display:flex;gap:24px;flex:none}
+  .chip{display:flex;align-items:center;gap:6px;font-size:17px;font-weight:700}
+  .chip i{width:24px;height:24px;border-radius:50%;display:block}
+  .chip i.o{width:28px;height:28px}
+  .chip s{text-decoration:none;color:var(--mut);font-weight:400}
+  .foot{display:flex;align-items:center;gap:14px;flex:none}
+  .foot .opt{min-height:52px}
+  </style>
+  <footer class="band bot">
+    <div class="rule"><b>相手の色に重ねると、まざって誰の陣地でもなくなる</b><span class="en" style="font-size:18px">Paint over a rival color to mix it out of their score.</span></div>
+    <div class="chips">
+      <div class="chip"><i style="background:#F4C20D"></i><s>+</s><i style="background:#1F4FBF"></i><s>=</s><i class="o" style="background:#4E8F3A"></i>緑</div>
+      <div class="chip"><i style="background:#D7362B"></i><s>+</s><i style="background:#F4C20D"></i><s>=</s><i class="o" style="background:#E8641B"></i>橙</div>
+      <div class="chip"><i style="background:#D7362B"></i><s>+</s><i style="background:#1F4FBF"></i><s>=</s><i class="o" style="background:#5A2E6A"></i>紫</div>
+    </div>
+    <div class="foot">
+      <span id="mt" style="font-size:18px;font-weight:700">マウス: 赤</span>
+      <button class="opt" id="fs" aria-pressed="false">全画面 (F)</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const W = 1920, H = 800, N = W * H, R = 22, SPEED = 560; // 사람·봇 모두 같은 최대 속도(px/초)
+const PAL = [[247,244,236],[215,54,43],[244,194,13],[232,100,27],[31,79,191],[90,46,106],[78,143,58],[59,42,34]];
+const TEAMS = [
+  {bit:1, ja:'赤', ko:'빨강', en:'RED', col:'#D7362B', home:300},
+  {bit:2, ja:'黄', ko:'노랑', en:'YELLOW', col:'#E0B000', home:960},
+  {bit:4, ja:'青', ko:'파랑', en:'BLUE', col:'#1F4FBF', home:1620}
+];
+const stage = $('stage'), cv = $('cv'), ov = $('ov');
+const ctx = cv.getContext('2d'), octx = ov.getContext('2d');
+const img = ctx.createImageData(W, H), px = img.data;
+const bits = new Uint8Array(N), cnt = new Int32Array(8);
+let dirty = null;
+
+const hot = window.claude && window.claude.hot;
+const S = {phase:'setup', dur:30, team:0, bots:[false,true,true], t0:0, end:0};
+const pointers = new Map();
+let hover = null, touchIdx = 0, bots = [], lastHud = 0;
+
+function fit() {
+  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+  stage.style.transform = `translate(${(innerWidth - 1920 * s) / 2}px, ${(innerHeight - 1080 * s) / 2}px) scale(${s})`;
+}
+addEventListener('resize', fit);
+
+function clearPaint() {
+  bits.fill(0); cnt.fill(0); cnt[0] = N;
+  for (let i = 0, k = 0; i < N; i++, k += 4) { px[k] = 247; px[k+1] = 244; px[k+2] = 236; px[k+3] = 255; }
+  ctx.putImageData(img, 0, 0); dirty = null;
+}
+
+function stamp(cx, cy, bit) {
+  const x0 = Math.max(0, Math.floor(cx - R)), x1 = Math.min(W - 1, Math.ceil(cx + R));
+  const y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(H - 1, Math.ceil(cy + R));
+  if (x0 > x1 || y0 > y1) return;
+  const r2 = R * R;
+  for (let y = y0; y <= y1; y++) {
+    const dy = y - cy;
+    for (let x = x0; x <= x1; x++) {
+      const dx = x - cx;
+      if (dx * dx + dy * dy > r2) continue;
+      const i = y * W + x, o = bits[i];
+      if (o & bit) continue;
+      const n = o | bit;
+      bits[i] = n; cnt[o]--; cnt[n]++;
+      const c = PAL[n], k = i * 4;
+      px[k] = c[0]; px[k+1] = c[1]; px[k+2] = c[2];
+    }
+  }
+  if (!dirty) dirty = [x0, y0, x1, y1];
+  else { dirty[0] = Math.min(dirty[0], x0); dirty[1] = Math.min(dirty[1], y0); dirty[2] = Math.max(dirty[2], x1); dirty[3] = Math.max(dirty[3], y1); }
+}
+function stroke(a, b, bit) {
+  const dx = b.x - a.x, dy = b.y - a.y, n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 7));
+  for (let i = 1; i <= n; i++) stamp(a.x + dx * i / n, a.y + dy * i / n, bit);
+}
+function flush() {
+  if (!dirty) return;
+  ctx.putImageData(img, 0, 0, dirty[0], dirty[1], dirty[2] - dirty[0] + 1, dirty[3] - dirty[1] + 1);
+  dirty = null;
+}
+
+/* ---------- input ---------- */
+function pos(e) {
+  const r = ov.getBoundingClientRect();
+  return {x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height};
+}
+ov.addEventListener('pointerdown', e => {
+  if (S.phase !== 'play') return;
+  e.preventDefault();
+  try { ov.setPointerCapture(e.pointerId); } catch (_) {}
+  const team = e.pointerType === 'touch' ? (touchIdx++ % 3) : S.team;
+  const p = pos(e);
+  pointers.set(e.pointerId, {team, x:p.x, y:p.y, tx:p.x, ty:p.y, touch: e.pointerType === 'touch'});
+  stamp(p.x, p.y, TEAMS[team].bit);
+});
+ov.addEventListener('pointermove', e => {
+  const p = pos(e);
+  if (e.pointerType !== 'touch') hover = p;
+  const st = pointers.get(e.pointerId);
+  if (!st || S.phase !== 'play') return;
+  st.tx = p.x; st.ty = p.y;
+});
+/* 붓은 손가락·마우스를 SPEED 이하로만 따라간다 */
+function stepPens(dt) {
+  for (const st of pointers.values()) {
+    const dx = st.tx - st.x, dy = st.ty - st.y, d = Math.hypot(dx, dy);
+    if (d < .5) continue;
+    const k = Math.min(1, SPEED * dt / d), prev = {x:st.x, y:st.y};
+    st.x += dx * k; st.y += dy * k;
+    stroke(prev, st, TEAMS[st.team].bit);
+  }
+}
+const lift = e => pointers.delete(e.pointerId);
+ov.addEventListener('pointerup', lift);
+ov.addEventListener('pointercancel', lift);
+ov.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') hover = null; });
+
+/* ---------- bots ---------- */
+function makeBot(t) {
+  return {team:t, x:TEAMS[t].home + (Math.random() - .5) * 200, y:250 + Math.random() * 300,
+          ang:Math.random() * 6.28, tx:0, ty:0, has:false, down:true, seed:Math.random() * 10, rest:0};
+}
+function pickTarget(b) {
+  const mine = TEAMS[b.team].bit, enemy = [], empty = [];
+  for (let s = 0; s < 160; s++) {
+    const x = 40 + Math.random() * (W - 80), y = 40 + Math.random() * (H - 80);
+    const v = bits[(y | 0) * W + (x | 0)];
+    if (v === 0) empty.push([x, y]);
+    else if ((v === 1 || v === 2 || v === 4) && v !== mine) enemy.push([x, y]);
+  }
+  let pt;
+  if (enemy.length && Math.random() < .35) pt = enemy[Math.random() * enemy.length | 0];
+  else if (empty.length && Math.random() < .4) pt = empty[Math.random() * empty.length | 0];
+  else if (empty.length) pt = empty.sort((a, c) => Math.hypot(a[0] - b.x, a[1] - b.y) - Math.hypot(c[0] - b.x, c[1] - b.y))[Math.min(empty.length - 1, Math.random() * 6 | 0)];
+  else pt = [40 + Math.random() * (W - 80), 40 + Math.random() * (H - 80)];
+  b.tx = pt[0]; b.ty = pt[1]; b.has = true;
+  b.down = Math.random() < .88;
+}
+function stepBot(b, dt, t) {
+  if (b.rest > 0) { b.rest -= dt; return; }
+  b.age = (b.age || 0) + dt;
+  const dist = Math.hypot(b.tx - b.x, b.ty - b.y);
+  if (!b.has || dist < 40 || b.age > 3) {
+    if (b.has && Math.random() < .12) b.rest = .2 + Math.random() * .3;
+    pickTarget(b); b.age = 0;
+    return;
+  }
+  const ux = (b.tx - b.x) / dist, uy = (b.ty - b.y) / dist;
+  const sway = Math.cos(t * 4 + b.seed) * .55, sp = SPEED, prev = {x:b.x, y:b.y};
+  const step = Math.min(dist, sp * dt);
+  b.x = Math.max(10, Math.min(W - 10, b.x + (ux - uy * sway) * step));
+  b.y = Math.max(10, Math.min(H - 10, b.y + (uy + ux * sway) * step));
+  if (b.down) stroke(prev, b, TEAMS[b.team].bit);
+}
+
+/* ---------- drawing overlay ---------- */
+function ring(x, y, t, label) {
+  octx.beginPath(); octx.arc(x, y, 26, 0, 6.2832);
+  octx.fillStyle = 'rgba(255,255,255,.6)'; octx.fill();
+  octx.lineWidth = 7; octx.strokeStyle = TEAMS[t].col; octx.stroke();
+  if (label) {
+    octx.font = '700 16px "Space Grotesk", sans-serif'; octx.textAlign = 'center';
+    octx.fillStyle = '#1F1D1A'; octx.fillText(label, x, y + 50);
+  }
+}
+function drawOverlay() {
+  octx.clearRect(0, 0, W, H);
+  if (S.phase !== 'play' && S.phase !== 'count') return;
+  for (const b of bots) ring(b.x, b.y, b.team, 'BOT');
+  for (const p of pointers.values()) {
+    if (Math.hypot(p.tx - p.x, p.ty - p.y) > 4) {
+      octx.beginPath(); octx.moveTo(p.x, p.y); octx.lineTo(p.tx, p.ty);
+      octx.setLineDash([6, 8]); octx.lineWidth = 3; octx.strokeStyle = 'rgba(31,29,26,.45)'; octx.stroke(); octx.setLineDash([]);
+      octx.beginPath(); octx.arc(p.tx, p.ty, 7, 0, 6.2832); octx.fillStyle = 'rgba(31,29,26,.45)'; octx.fill();
+    }
+    ring(p.x, p.y, p.team);
+  }
+  const mouseDown = [...pointers.values()].some(p => !p.touch);
+  if (hover && !mouseDown) ring(hover.x, hover.y, S.team);
+}
+
+/* ---------- HUD ---------- */
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function score() {
+  const p = v => v / N * 100;
+  return {r:p(cnt[1]), y:p(cnt[2]), b:p(cnt[4]), mix:p(cnt[3] + cnt[5] + cnt[6] + cnt[7]), empty:p(cnt[0])};
+}
+function hud() {
+  const s = score(), bar = $('bar').children, pc = $('pcts').children;
+  [s.r, s.y, s.b, s.mix].forEach((v, i) => bar[i].style.width = v + '%');
+  pc[0].textContent = `赤 ${Math.round(s.r)}%`; pc[1].textContent = `黄 ${Math.round(s.y)}%`;
+  pc[2].textContent = `青 ${Math.round(s.b)}%`; pc[3].textContent = `まざり ${Math.round(s.mix)}%`;
+}
+function setTimer(sec) {
+  const tm = $('timer');
+  tm.textContent = fmt(Math.max(0, Math.ceil(sec)));
+  tm.classList.toggle('hot', S.phase === 'play' && sec <= 10);
+}
+
+/* ---------- flow ---------- */
+function show(id, on) { $(id).hidden = !on; }
+function start() {
+  clearPaint(); pointers.clear(); touchIdx = 0;
+  bots = S.bots.map((on, t) => on ? makeBot(t) : null).filter(Boolean);
+  show('setup', false); show('result', false); show('banner', false);
+  S.phase = 'count'; S.t0 = performance.now();
+  hud(); setTimer(S.dur);
+}
+function finish() {
+  S.phase = 'end'; pointers.clear(); flush(); hud(); show('banner', false); setTimer(0);
+  const s = score();
+  const ranked = [{t:0, v:s.r}, {t:1, v:s.y}, {t:2, v:s.b}].sort((a, c) => c.v - a.v);
+  const top = ranked[0], tie = ranked[1].v === top.v;
+  const T = TEAMS[top.t];
+  $('win').style.background = tie ? '#3D3A34' : T.col;
+  $('win').style.color = top.t === 1 && !tie ? '#1F1D1A' : '#FFFFFF';
+  $('win').innerHTML = tie
+    ? `<div><small>DRAW</small><b>引き分け!</b></div><em>${top.v.toFixed(1)}%</em>`
+    : `<div><small>WINNER · ${T.en}</small><b>${T.ja}チームの勝ち!</b></div><em>${top.v.toFixed(1)}%</em>`;
+  const max = Math.max(1, top.v);
+  $('rows').innerHTML = ranked.map((r, i) => {
+    const t = TEAMS[r.t];
+    return `<div class="rk"><span class="n">${i + 1}</span><span class="d" style="background:${t.col}"></span>
+      <span class="t">${t.ja}チーム · ${t.ko}</span><span class="b"><i style="width:${r.v / max * 100}%;background:${t.col}"></i></span>
+      <span class="p">${r.v.toFixed(1)}%</span></div>`;
+  }).join('') +
+    `<div class="rk sub"><span class="n"></span><span class="d" style="background:#8C7A6B"></span><span class="t">まざり · 섞인 땅</span><span class="b"><i style="width:${s.mix / max * 100}%;background:#8C7A6B"></i></span><span class="p">${s.mix.toFixed(1)}%</span></div>
+     <div class="rk sub"><span class="n"></span><span class="d" style="background:#F7F4EC;border:2px solid #DDD6C6"></span><span class="t">空き · 빈 곳</span><span class="b"></span><span class="p">${s.empty.toFixed(1)}%</span></div>`;
+  show('result', true);
+  $('again').focus();
+}
+function toSetup() { S.phase = 'setup'; show('result', false); show('setup', true); setTimer(S.dur); $('go').focus(); }
+
+function tick(now) {
+  if (S.phase === 'count') {
+    const e = (now - S.t0) / 1000, c = $('count');
+    c.hidden = false;
+    c.textContent = e < 1 ? '3' : e < 2 ? '2' : e < 3 ? '1' : 'スタート!';
+    if (e >= 3) c.style.fontSize = '150px'; else c.style.fontSize = '';
+    if (e >= 3.6) { c.hidden = true; S.phase = 'play'; S.t0 = now; S.end = now + S.dur * 1000; S.last = now; }
+  } else if (S.phase === 'play') {
+    const dt = Math.min(.05, (now - (S.last || now)) / 1000); S.last = now;
+    stepPens(dt);
+    for (const b of bots) stepBot(b, dt, now / 1000);
+    const left = (S.end - now) / 1000;
+    setTimer(left);
+    $('banner').hidden = !(left <= 10 && left > 0);
+    if (now - lastHud > 100) { hud(); lastHud = now; }
+    if (left <= 0) finish();
+  }
+  flush(); drawOverlay();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- settings ---------- */
+function press(sel, test) { document.querySelectorAll(sel).forEach(b => b.setAttribute('aria-pressed', String(test(b)))); }
+function refresh() {
+  press('[data-dur]', b => +b.dataset.dur === S.dur);
+  press('[data-team]', b => +b.dataset.team === S.team);
+  press('[data-bot]', b => S.bots[+b.dataset.bot]);
+  $('mt').textContent = `マウス: ${TEAMS[S.team].ja}`;
+  $('mt').style.color = ['#B02A20', '#8A6A00', '#1F4FBF'][S.team];
+  if (S.phase === 'setup') setTimer(S.dur);
+}
+function setTeam(t) {
+  if (S.phase === 'setup' && S.bots[t] && S.bots.filter(Boolean).length) S.bots[t] = false;
+  S.team = t; refresh();
+}
+document.querySelectorAll('[data-dur]').forEach(b => b.onclick = () => { S.dur = +b.dataset.dur; refresh(); });
+document.querySelectorAll('[data-team]').forEach(b => b.onclick = () => setTeam(+b.dataset.team));
+document.querySelectorAll('[data-bot]').forEach(b => b.onclick = () => { const i = +b.dataset.bot; S.bots[i] = !S.bots[i]; refresh(); });
+$('go').onclick = start;
+$('again').onclick = start;
+$('back').onclick = toSetup;
+function full() { try { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (_) {} }
+$('fs').onclick = full;
+addEventListener('keydown', e => {
+  if (e.key === '1' || e.key === '2' || e.key === '3') setTeam(+e.key - 1);
+  else if ((e.key === ' ' || e.key === 'Enter') && (S.phase === 'setup' || S.phase === 'end')) {
+    if (e.target.tagName === 'BUTTON' && e.key === 'Enter') return;
+    e.preventDefault(); start();
+  }
+  else if (e.key === 'Escape' && S.phase === 'end') toSetup();
+  else if (e.key === 'f' || e.key === 'F') full();
+});
+
+function boot(d) {
+  if (d && typeof d === 'object') {
+    if (d.team === 0 || d.team === 1 || d.team === 2) S.team = d.team;
+    if (Array.isArray(d.bots) && d.bots.length === 3) S.bots = d.bots.map(Boolean);
+  }
+  fit(); clearPaint(); refresh(); hud();
+  requestAnimationFrame(tick);
+}
+if (hot && hot.snapshot) hot.snapshot(() => ({dur:S.dur, team:S.team, bots:S.bots}));
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data || {});
+}
+</script>
+</body>
+</html>
