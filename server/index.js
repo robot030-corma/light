@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { Gallery } from './gallery.js';
 import { createStore } from './store.js';
+import { attachTurf } from './turf.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const app = express();
@@ -159,6 +160,9 @@ app.get('/qr.svg', async (req, res) => {
   res.type('image/svg+xml').set('Cache-Control', 'no-store').send(svg);
 });
 
+// 3색 땅따먹기 게임 모드 (/games/turf/, 폰은 /games/turf/pad)
+attachTurf({ io, app, publicUrl });
+
 app.get('/api/config', (req, res) => {
   res.json({
     publicUrl: publicUrl(req),
@@ -182,6 +186,7 @@ app.get('/api/snapshot/latest.jpg', (_req, res) => {
 http.listen(config.port, () => {
   console.log(`겹빛 서버 실행 중 → http://localhost:${config.port}`);
   console.log(`  관객 폰:    /          표시 화면: /display      운영자: /admin`);
+  console.log(`  땅따먹기:   /games/turf/ (표시 화면)   폰은 화면의 QR로 /games/turf/pad`);
   if (config.adminPassword === 'gyeopbit') console.log('  ⚠ ADMIN_PASSWORD 기본값 사용 중');
   if (!config.publicUrl) console.log('  ℹ PUBLIC_URL 미설정: QR은 표시 화면을 연 주소를 따라갑니다');
 });

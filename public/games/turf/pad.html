@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#1F1D1A">
+<title>3色じんとり · コントローラー</title>
+<style>
+:root{--paper:#F7F4EC;--ink:#1F1D1A;--mut:#5E5A52;--team:#8C7A6B}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#1F1D1A;color:var(--paper);font:16px/1.45 system-ui,'Noto Sans JP','Noto Sans KR',sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;gap:12px;padding:14px 16px calc(16px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+header{display:flex;align-items:center;gap:12px}
+#badge{width:48px;height:48px;border-radius:50%;background:var(--team);flex:none;box-shadow:0 0 0 4px rgba(255,255,255,.15)}
+#who b{display:block;font-size:20px}
+#who span{font-size:14px;color:#CFC8B8}
+#clock{margin-left:auto;font:700 34px ui-monospace,'Space Grotesk',monospace}
+#clock.hot{color:#FF6A5F}
+#msg{font-size:15px;color:#CFC8B8;min-height:22px}
+#pad{position:relative;width:100%;aspect-ratio:2.4/1;max-height:62vh;align-self:center;border-radius:18px;background:var(--paper);border:6px solid var(--team);touch-action:none;overflow:hidden}
+@media (orientation:portrait){#pad{aspect-ratio:auto;flex:1;max-height:none}}
+#pad .grid{position:absolute;inset:0;background-image:linear-gradient(#0000000d 1px,transparent 1px),linear-gradient(90deg,#0000000d 1px,transparent 1px);background-size:10% 25%}
+#dot{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:7px solid var(--team);background:#ffffffaa;display:none;pointer-events:none}
+#hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:var(--mut);font-size:17px;pointer-events:none}
+#bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#3D3A34}
+#bar i{display:block;height:100%;transition:width .2s}
+#res{display:none;text-align:center;padding:14px;border-radius:16px;background:var(--paper);color:var(--ink)}
+#res b{display:block;font-size:26px}
+#res.show{display:block}
+</style>
+</head>
+<body>
+<header>
+  <span id="badge" aria-hidden="true"></span>
+  <div id="who"><b id="team">…</b><span id="sub"></span></div>
+  <span id="clock" aria-live="polite"></span>
+</header>
+<div id="msg" aria-live="polite"></div>
+<div id="res" role="status"><b id="resT"></b><span id="resS"></span></div>
+<div id="pad" aria-label="touch pad"><div class="grid"></div><div id="hint"></div><div id="dot"></div></div>
+<div id="bar" aria-hidden="true"><i style="background:#D7362B"></i><i style="background:#F4C20D"></i><i style="background:#1F4FBF"></i><i style="background:#8C7A6B"></i></div>
+
+<script src="/vendor/socket.io/socket.io.min.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const COLS = ['#D7362B', '#F4C20D', '#1F4FBF'];
+const lang = (navigator.language || 'en').slice(0, 2);
+const T = {
+  ja: { team: ['赤チーム', '黄チーム', '青チーム'], sub: 'パッドをなぞると壁に色がぬれる', wait: '次のラウンドを待っています', count: 'まもなくスタート!', play: 'ぬって陣地を広げよう!', end: 'おわり!', win: 'あなたのチームの勝ち!', lose: '勝ったのは', draw: '引き分け', hint: 'ここを指でなぞる', off: 'サーバーにつながっていません…', full: '満員です。少し待ってからもう一度読み取ってください' },
+  ko: { team: ['빨강 팀', '노랑 팀', '파랑 팀'], sub: '패드를 문지르면 벽에 색이 칠해져요', wait: '다음 판을 기다리는 중', count: '곧 시작해요!', play: '칠해서 땅을 넓혀요!', end: '끝!', win: '우리 팀이 이겼어요!', lose: '이긴 팀은', draw: '무승부', hint: '여기를 손가락으로 문질러요', off: '서버에 연결되지 않았어요…', full: '자리가 가득 찼어요. 잠시 뒤 다시 QR을 찍어 주세요' },
+  en: { team: ['Red team', 'Yellow team', 'Blue team'], sub: 'Swipe the pad to paint the wall', wait: 'Waiting for the next round', count: 'Starting soon!', play: 'Paint to grow your turf!', end: 'Time!', win: 'Your team wins!', lose: 'Winner:', draw: 'Draw', hint: 'Swipe here', off: 'Not connected to the server…', full: 'Full right now. Please scan again in a moment' },
+}[lang === 'ko' || lang === 'ja' ? lang : 'en'];
+document.documentElement.lang = lang === 'ko' || lang === 'ja' ? lang : 'en';
+
+let id;
+try { id = localStorage.getItem('turf-id'); } catch (_) {}
+if (!id) {
+  id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+  try { localStorage.setItem('turf-id', id); } catch (_) {}
+}
+
+let team = -1, phase = 'setup';
+$('hint').textContent = T.hint;
+$('msg').textContent = T.off;
+
+function setTeam(t) {
+  team = t;
+  document.documentElement.style.setProperty('--team', COLS[t]);
+  $('team').textContent = T.team[t];
+  $('sub').textContent = T.sub;
+}
+
+const sock = typeof io === 'function' ? io('/turf', { auth: { role: 'pad', id } }) : null;
+if (sock) {
+  sock.on('connect', () => { $('msg').textContent = T.wait; });
+  sock.on('disconnect', () => { $('msg').textContent = T.off; });
+  sock.on('full', () => { $('msg').textContent = T.full; });
+  sock.on('you', (m) => { if (m && Number.isInteger(m.team)) setTeam(m.team); });
+  sock.on('state', (s) => {
+    if (!s) return;
+    const was = phase; phase = s.phase;
+    const left = Math.max(0, s.left | 0);
+    $('clock').textContent = phase === 'play' || phase === 'count' ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
+    $('clock').classList.toggle('hot', phase === 'play' && left <= 10);
+    $('msg').textContent = { setup: T.wait, count: T.count, play: T.play, end: T.end }[phase] || '';
+    const sc = s.scores || [];
+    [...$('bar').children].forEach((el, i) => { el.style.width = (sc[i] || 0) + '%'; });
+    const res = $('res');
+    if (phase === 'end') {
+      const w = s.winner;
+      $('resT').textContent = w < 0 ? T.draw : w === team ? T.win : `${T.lose} ${T.team[w]}`;
+      $('resS').textContent = team >= 0 ? `${T.team[team]} ${(sc[team] || 0).toFixed(1)}%` : '';
+      res.classList.add('show');
+    } else res.classList.remove('show');
+    if (was !== 'play' && phase === 'play' && navigator.vibrate) navigator.vibrate(80);
+  });
+}
+
+// ── 터치 패드: 그림 영역 기준 0~1 좌표를 초당 최대 30번 보냄 ──
+const pad = $('pad'), dot = $('dot');
+let down = false, cur = null, dirty = false, last = 0;
+function at(e) {
+  const r = pad.getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+}
+function show(p) {
+  dot.style.display = 'block';
+  dot.style.left = p.x * 100 + '%'; dot.style.top = p.y * 100 + '%';
+}
+pad.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { pad.setPointerCapture(e.pointerId); } catch (_) {}
+  down = true; cur = at(e); dirty = true; show(cur); $('hint').style.display = 'none';
+});
+pad.addEventListener('pointermove', (e) => { if (!down) return; cur = at(e); dirty = true; show(cur); });
+const up = () => { if (!down) return; down = false; dirty = true; };
+pad.addEventListener('pointerup', up);
+pad.addEventListener('pointercancel', up);
+function loop(now) {
+  if (sock && dirty && cur && now - last >= 33) {
+    sock.volatile.emit('p', { x: cur.x, y: cur.y, d: down });
+    dirty = false; last = now;
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+// 누르고 있는 동안은 가만히 있어도 주기적으로 위치를 다시 알림 (패킷 손실 대비)
+setInterval(() => { if (down) dirty = true; }, 250);
+}
+</script>
+</body>
+</html>
