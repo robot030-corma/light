@@ -1,19 +1,23 @@
-# 땅따먹기 시험용 앱 (기존 light-overlap 앱과 별개)
-# Socket.io 방 정보가 메모리에 있으므로 머신은 꼭 1대만 둡니다.
-app = "gyeopbit-turf"
-primary_region = "nrt"
+# fly.toml app configuration file generated for gyeopbit-turf on 2026-12-25T14:22:39Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
 
+app = 'gyeopbit-turf'
+primary_region = 'nrt'
+
+[build]
 [env]
-  PORT = "3000"
+  PORT = '3000'
 
 [http_service]
   internal_port = 3000
   force_https = true
-  auto_stop_machines = "stop"
+  auto_stop_machines = 'stop'
   auto_start_machines = true
   min_machines_running = 0
 
 [[vm]]
-  memory = "512mb"
-  cpu_kind = "shared"
+  memory = '256mb'
+  cpu_kind = 'shared'
   cpus = 1
